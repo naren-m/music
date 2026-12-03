@@ -293,6 +293,11 @@ jobs:
     name: Docker Build & Test
     runs-on: ubuntu-latest
     needs: [backend-tests]
+    # The repo's default GITHUB_TOKEN is read-only, and pushing the image to
+    # ghcr.io needs packages: write. Grant it on this job only.
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - uses: actions/checkout@v4
@@ -321,6 +326,8 @@ jobs:
             type=sha,prefix={{branch}}-,enable=${{ github.event_name != 'pull_request' }}
             type=sha,prefix=pr-${{ github.event.pull_request.number }}-,enable=${{ github.event_name == 'pull_request' }}
             type=raw,value=latest,enable={{is_default_branch}}
+            # Full-SHA tag: Performance Tests and the deploy jobs pull :<github.sha>
+            type=sha,format=long,prefix=,enable=${{ github.event_name != 'pull_request' }}
 
       # Pull requests build amd64 only and load it into the local daemon
       # (multi-arch images can't be loaded); nothing is pushed. Push events
