@@ -380,34 +380,54 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ubuntu-latest no longer ships apt-key, so the old dl.k6.io apt setup
+      # failed. Grafana's action downloads the k6 release binary instead.
+      # Pinned so a k6 release can't turn main red.
       - name: Set up k6
-        run: |
-          curl -s https://dl.k6.io/key.gpg | sudo apt-key add -
-          echo "deb https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
-          sudo apt-get update
-          sudo apt-get install k6
+        uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: '1.8.3'
 
+      # Same settings as the Docker Build & Test job: FLASK_ENV=production
+      # exits at startup without POSTGRES_USER/POSTGRES_PASSWORD, and
+      # create_app refuses to start without a SECRET_KEY outside development.
+      # No --rm, so the logs survive a crash.
       - name: Start application
         run: |
-          docker run --rm -d --name carnatic-perf \
-            -e FLASK_ENV=production \
+          docker run -d --name carnatic-perf -e FLASK_ENV=testing \
+            -e SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
             -p 5001:5001 \
             ${{ env.DOCKER_REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
 
-          sleep 30
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:5001/api/v1/health && exit 0
+            sleep 2
+          done
+          echo "container never answered /api/v1/health"
+          docker logs carnatic-perf
+          exit 1
 
+      # About 4 minutes, up to 20 virtual users (see tests/performance/load-test.js).
       - name: Run performance tests
         run: |
           k6 run --out json=results.json tests/performance/load-test.js
 
       - name: Upload performance results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: performance-results
-          path: results.json
+          path: |
+            results.json
+            performance-summary.json
+            performance-summary.html
+          if-no-files-found: ignore
 
       - name: Stop application
-        run: docker stop carnatic-perf
+        if: always()
+        run: |
+          docker logs --tail 100 carnatic-perf || true
+          docker rm -f carnatic-perf || true
 
   # Code Quality and Analysis
   code-quality:
