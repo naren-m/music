@@ -1,183 +1,49 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Carnatic music practice app: Flask + Flask-SocketIO backend (`app.py`, `api/`, `core/`, `modules/`),
+React/TS frontend (`frontend/`). The browser streams mic audio over Socket.IO; the backend detects pitch
+and maps it to a shruti.
 
-## Project Overview
+## Domain rules
 
-**Carnatic Music Learning Platform** - A full-stack application for teaching Carnatic music fundamentals through real-time note recognition and structured practice exercises.
+- Pitch maps to the 22-shruti system with just-intonation ratios (`core/models/shruti.py`), not Western
+  12-tone equal temperament. Keep it that way: Carnatic intervals (Ri1/Ri2/Ri3...) fall between the
+  semitones, so a 12-TET mapping would mark correct notes wrong.
+- Sa is configurable (default 261.63 Hz, C4). Derive note frequencies from the student's Sa, because
+  students pick their own pitch.
+- "Correct" means within the cent tolerance (25 cents in `core/services/audio_engine.py`). The two
+  `find_closest_shruti` functions in `shruti.py` default to 25 and 50 cents; pass the tolerance explicitly.
 
-**Core Mission**: Enable students to practice playing correct notes through lessons with real-time feedback on their pitch accuracy.
-
-### Key Features
-- **22-Shruti System**: Authentic Carnatic microtonal pitch detection (not Western 12-tone)
-- **Sarali/Janta/Alankaram Exercises**: Traditional progressive exercise patterns
-- **Real-time Feedback**: WebSocket-based live pitch detection with cent deviation display
-- **Gamification**: Streaks, achievements, and progress tracking
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                    Frontend (React/TS)                   │
-│  SaraliInterface → AudioContext → WebSocket → Backend   │
-└─────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────┐
-│                   Backend (Flask/Python)                 │
-│  api/audio/websocket.py → core/services/audio_engine.py │
-└─────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────┐
-│                      Core Services                       │
-│  Shruti Model → Pitch Detection → Exercise Validation   │
-└─────────────────────────────────────────────────────────┘
-```
-
-## Development Environment Setup
-
-### Backend Setup
-```bash
-# Install system dependencies (macOS)
-brew install portaudio
-
-# Create virtual environment
-make venv
-source .venv/bin/activate
-
-# Install Python dependencies
-make install
-
-# Run Flask backend
-python app.py
-```
-
-### Frontend Setup
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-### Key Dependencies
-**Backend:**
-- Flask + Flask-SocketIO (real-time WebSocket)
-- numpy/scipy (audio signal processing)
-- librosa (music analysis)
-
-**Frontend:**
-- React + TypeScript
-- Framer Motion (animations)
-- Web Audio API (browser audio capture)
-
-## Code Architecture
-
-### Core Components
-
-#### Pitch Detection (`core/services/audio_engine.py`)
-- **Autocorrelation algorithm** for pitch detection (more accurate than FFT for music)
-- Maps detected frequencies to 22 Carnatic shrutis
-- Returns confidence score and cent deviation
-
-#### Shruti System (`core/models/shruti.py`)
-- Defines all 22 shrutis with just intonation frequency ratios
-- `find_closest_shruti()` - Maps any frequency to nearest shruti
-- Base frequency: Sa = 261.63Hz / C4 (configurable)
-
-#### Exercise Patterns (`modules/exercises/`)
-- **Sarali Varisai** (`sarali/patterns.py`): 12 levels of ascending/descending patterns
-- **Janta Varisai** (`janta/`): Double-note patterns
-- **Alankaram** (`alankaram/`): Complex melodic ornaments
-
-#### Practice Interface (`frontend/src/components/exercises/sarali/SaraliInterface.tsx`)
-- Three modes: Listen, Practice, Assessment
-- Real-time shruti detection display
-- Visual feedback on pitch accuracy (green/yellow/red)
-
-### API Endpoints (`api/`)
-
-| Module | Purpose |
-|--------|---------|
-| `audio/` | WebSocket for real-time pitch streaming |
-| `learning/` | Lesson progress and exercise data |
-| `auth/` | User authentication |
-| `gamification/` | Achievements, streaks, leaderboards |
-| `analytics/` | Practice session analytics |
-| `raga/` | Raga definitions and patterns |
-| `tala/` | Rhythm/beat patterns |
-
-## Common Development Commands
+## Tests
 
 ```bash
-# Backend
-make venv          # Create virtual environment
-make install       # Install dependencies
-make format        # Format code using yapf
-make test          # Run tests with coverage
-
-# Frontend
-cd frontend
-npm run dev        # Start dev server
-npm run build      # Production build
-npm run lint       # ESLint check
+pytest tests/             # what CI runs; pytest.ini sets coverage scope and the --cov-fail-under ratchet
 ```
 
-## Key Technical Details
+- Use plain `pytest`, not `make test`. The makefile adds `--cov=.`, which widens coverage past the
+  `core`/`api`/`modules` scope that the ratchet is measured on, so the gate may not match CI.
+- The coverage floor is 41%, a ratchet toward 80% (issue #13). Raise it when coverage goes up; never lower it.
+- `pytest.ini` skips the browser tests. The one maintained e2e test needs a running app with the SPA built:
+  `pytest tests/e2e/test_sarali_live_practice.py -o addopts=""` (see the `e2e-tests` job in
+  `.github/workflows/ci-cd.yml` for the env). `tests/test_e2e_playwright.py` and
+  `tests/e2e/test_performance_validation.py` target a UI that no longer exists (issue #19).
+- Unit tests use in-memory SQLite (`create_app("testing")`). CI also starts Postgres + Redis and runs
+  `python migrations/init_db.py init --force`. That needs `psycopg2-binary`, which `requirements.txt`
+  leaves commented out.
+- The frontend CI job is disabled (`if: false`) and calls scripts that don't exist (`type-check`,
+  `test:coverage`). Locally: `cd frontend && npm run typecheck && npm run lint`.
 
-### 22-Shruti System (vs Western 12-tone)
-Carnatic music uses 22 microtones per octave with just intonation ratios:
-- Sa (1/1), Ri1 (256/243), Ri2 (16/15), Ri3 (10/9)...
-- This provides more nuanced pitch detection than Western equal temperament
+## Running the app
 
-### Audio Processing Pipeline
-1. Browser captures audio via Web Audio API
-2. Audio chunks sent via WebSocket to backend
-3. `audio_engine.py` performs autocorrelation pitch detection
-4. Detected frequency mapped to closest shruti
-5. Result (shruti, cents deviation, confidence) sent back to frontend
+- Python is 3.9 (Dockerfile and CI). Avoid newer syntax (`X | Y` unions, `match`).
+- macOS needs `brew install portaudio` before `pip install -r requirements.txt`.
+- Outside development, `app.py` refuses to start without `SECRET_KEY` (and `JWT_SECRET_KEY`), and needs
+  `ALLOW_UNSAFE_WERKZEUG=1` for the threaded Socket.IO server. Set `SPA_DIST_DIR=frontend/dist` to serve
+  the built SPA same-origin, as the Docker image does.
 
-### Exercise Validation
-- Each exercise has expected shruti sequence
-- Real-time comparison of sung/played notes vs expected
-- Tolerance: typically ±25 cents for "correct" assessment
+## Deploy
 
-## File Structure
-
-```
-music/
-├── app.py                 # Flask entry point
-├── api/                   # REST + WebSocket endpoints
-│   ├── audio/            # Real-time audio WebSocket
-│   ├── learning/         # Lesson/exercise APIs
-│   └── ...
-├── core/
-│   ├── models/shruti.py  # 22-shruti definitions
-│   ├── services/audio_engine.py  # Pitch detection
-│   └── ml/adaptive_engine.py     # Adaptive difficulty
-├── modules/exercises/     # Exercise pattern definitions
-│   ├── sarali/
-│   ├── janta/
-│   └── alankaram/
-├── frontend/             # React/TypeScript app
-│   └── src/components/exercises/  # Practice UIs
-├── tests/                # pytest tests
-└── k8s/                  # Kubernetes deployment
-```
-
-## Testing
-
-```bash
-# Run all tests
-make test
-
-# Run specific test file
-pytest tests/test_carnatic_simple.py -v
-
-# E2E tests (requires Playwright)
-pytest tests/e2e/ -v
-```
-
-## Deployment
-
-The application is containerized and deployed to a homelab Kubernetes cluster. See `k8s/` for manifests and `jenkins/Jenkinsfile` for CI/CD pipeline.
+- The homelab pipeline deploys this app (`naren-m/homelab` `ci/apps.yaml`, entry `music`), so a merge to
+  `main` is the deploy. Manifests live in homelab `base/applications/music/`.
+- `jenkins/` and this repo's `k8s/` are dead. In `ci-cd.yml`, `deploy-staging` and `deploy-production`
+  are echo stubs.
