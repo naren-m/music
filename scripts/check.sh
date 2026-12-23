@@ -26,8 +26,8 @@ if [ -z "$PY" ]; then
     die "dependency install failed"
   }
 fi
-# frontend/node_modules is committed with macOS binaries (#29), so the folder can exist
-# and still not work here. Loading rollup proves it fits this machine.
+# Part of frontend/node_modules is committed (#29), so the folder and even .bin/vite can
+# exist without a working install. Loading rollup proves the install is real.
 if ! (cd frontend && node -e 'require("rollup")' 2>/dev/null); then
   npm --prefix frontend ci --no-audit --no-fund || die "npm ci failed in frontend/"
 fi
