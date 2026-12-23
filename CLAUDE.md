@@ -17,6 +17,7 @@ and maps it to a shruti.
 ## Tests
 
 ```bash
+bash scripts/check.sh     # the fast gate: these tests plus the frontend build. CI runs it on every PR
 pytest tests/             # what CI runs; pytest.ini sets coverage scope and the --cov-fail-under ratchet
 ```
 
@@ -44,6 +45,6 @@ pytest tests/             # what CI runs; pytest.ini sets coverage scope and the
 ## Deploy
 
 - The homelab pipeline deploys this app (`naren-m/homelab` `ci/apps.yaml`, entry `music`), so a merge to
-  `main` is the deploy. Manifests live in homelab `base/applications/music/`.
+  `main` is the deploy. Open PRs as drafts and merge only when CI is green. Manifests live in homelab `base/applications/music/`.
 - `jenkins/` and this repo's `k8s/` are dead. In `ci-cd.yml`, `deploy-staging` and `deploy-production`
   are echo stubs.
