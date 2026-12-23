@@ -26,8 +26,9 @@ if [ -z "$PY" ]; then
     die "dependency install failed"
   }
 fi
-# Part of frontend/node_modules is committed, so look for the tool, not the folder.
-if [ ! -x frontend/node_modules/.bin/vite ]; then
+# frontend/node_modules is committed with macOS binaries (#29), so the folder can exist
+# and still not work here. Loading rollup proves it fits this machine.
+if ! (cd frontend && node -e 'require("rollup")' 2>/dev/null); then
   npm --prefix frontend ci --no-audit --no-fund || die "npm ci failed in frontend/"
 fi
 
